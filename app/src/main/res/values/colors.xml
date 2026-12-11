@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="nero_black">#060608</color>
+    <color name="nero_surface">#0E0E14</color>
+    <color name="nero_neon_blue">#00D9FF</color>
+    <color name="nero_purple">#A020F0</color>
+    <color name="nero_purple_deep">#7B2FF7</color>
+</resources>

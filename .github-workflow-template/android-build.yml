@@ -1,0 +1,100 @@
+name: Android Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_variant:
+        description: "Build variant to assemble"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/gradle-wrapper.properties', '**/*.gradle*', '**/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      # GitHub-hosted Ubuntu runners already ship a full Android SDK under
+      # $ANDROID_HOME (and the legacy $ANDROID_SDK_ROOT). We only touch the
+      # SDK manager when something the project needs is actually missing,
+      # instead of unconditionally reinstalling platforms/build-tools.
+      - name: Ensure required Android SDK packages are present
+        env:
+          REQUIRED_PLATFORM: "android-34"
+          REQUIRED_BUILD_TOOLS: "34.0.0"
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "Using SDK root: $SDK_ROOT"
+          if [ ! -d "$SDK_ROOT/platforms/$REQUIRED_PLATFORM" ] || [ ! -d "$SDK_ROOT/build-tools/$REQUIRED_BUILD_TOOLS" ]; then
+            echo "Installing missing SDK components..."
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
+              "platforms;$REQUIRED_PLATFORM" "build-tools;$REQUIRED_BUILD_TOOLS" >/dev/null
+          else
+            echo "Required SDK platform and build-tools already present, skipping install."
+          fi
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Build with Gradle (${{ github.event.inputs.build_variant || 'debug' }})
+        run: |
+          VARIANT="${{ github.event.inputs.build_variant || 'debug' }}"
+          if [ "$VARIANT" = "release" ]; then
+            ./gradlew assembleRelease --stacktrace
+          else
+            ./gradlew assembleDebug --stacktrace
+          fi
+
+      # UNIVERSAL APK CONTRACT: the app module has `splits { abi { isEnable = false } }` and no
+      # abi-specific flavors, so each build variant produces exactly ONE apk that bundles both
+      # armeabi-v7a (ARM32) and arm64-v8a (ARM64) — not a set of per-ABI apks. This step fails
+      # loudly if that ever stops being true (e.g. someone re-enables ABI splits), so NERO's
+      # Output screen never silently ends up with the wrong apk.
+      - name: Locate APK (expect exactly one universal apk)
+        id: locate_apk
+        run: |
+          mapfile -t APKS < <(find app/build/outputs/apk -name "*.apk")
+          if [ "${#APKS[@]}" -eq 0 ]; then
+            echo "No APK produced." >&2
+            exit 1
+          fi
+          if [ "${#APKS[@]}" -gt 1 ]; then
+            echo "Expected a single universal APK (ARM32+ARM64) but found ${#APKS[@]}:" >&2
+            printf '%s\n' "${APKS[@]}" >&2
+            exit 1
+          fi
+          echo "apk_path=${APKS[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact (universal, armeabi-v7a + arm64-v8a)
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: ${{ steps.locate_apk.outputs.apk_path }}
+          if-no-files-found: error

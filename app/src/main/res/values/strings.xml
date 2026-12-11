@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NERO APK Builder</string>
+    <string name="notification_channel_build">Build Monitor</string>
+    <string name="notification_channel_build_desc">Shows live GitHub Actions build progress</string>
+</resources>

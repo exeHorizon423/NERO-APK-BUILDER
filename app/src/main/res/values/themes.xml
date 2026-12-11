@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base application theme: a minimal bridge theme, since all real theming
+         happens in Compose (ui/theme/Theme.kt). Needed for the window background
+         shown before the first Compose frame is laid out. -->
+    <style name="Theme.NeroApkBuilder" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/nero_black</item>
+        <item name="android:statusBarColor">@color/nero_black</item>
+        <item name="android:navigationBarColor">@color/nero_black</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
