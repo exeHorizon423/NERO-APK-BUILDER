@@ -134,7 +134,7 @@ fun RunScreen(
                 RunTopTab.BUILD_LOG -> BuildLogTabContent(context = context, viewModel = consoleViewModel)
                 RunTopTab.OUTPUT -> OutputTabContent(
                     history = history,
-                    onViewLogs = { topTab = RunTopTab.BUILD_LOG }
+                    onViewLogs = { _, _ -> topTab = RunTopTab.BUILD_LOG }
                 )
             }
         }
