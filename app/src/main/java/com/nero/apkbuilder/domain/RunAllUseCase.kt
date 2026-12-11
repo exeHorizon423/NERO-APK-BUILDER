@@ -16,7 +16,7 @@ sealed class RunAllStage {
     object Dispatching : RunAllStage()
     object LocatingRun : RunAllStage()
     data class Polling(val state: BuildPollState) : RunAllStage()
-    data class DownloadingArtifact(val runId: Long) : RunAllStage()
+    data class DownloadingArtifact(val runId: Long, val progress: Float = 0f) : RunAllStage()
     data class Completed(val apkFile: File, val runId: Long) : RunAllStage()
     data class Failed(val message: String, val recoverableByRerun: Boolean = false) : RunAllStage()
 }
@@ -174,7 +174,11 @@ class RunAllUseCase(
         }
 
         val fileName = "${repo}-${buildVariant.name.lowercase()}-run$resolvedRunId.apk"
-        when (val downloadResult = downloadArtifactUseCase.execute(apkArtifact.archiveDownloadUrl, fileName)) {
+        when (
+            val downloadResult = downloadArtifactUseCase.execute(apkArtifact.archiveDownloadUrl, fileName) { pct ->
+                onStage(RunAllStage.DownloadingArtifact(resolvedRunId, pct))
+            }
+        ) {
             is DownloadArtifactResult.Success -> onStage(RunAllStage.Completed(downloadResult.apkFile, resolvedRunId))
             is DownloadArtifactResult.Failed -> onStage(RunAllStage.Failed(downloadResult.message))
         }

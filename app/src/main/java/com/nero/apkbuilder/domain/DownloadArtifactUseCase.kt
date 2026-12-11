@@ -23,7 +23,17 @@ class DownloadArtifactUseCase(
     private val outputDir: File
 ) {
 
-    suspend fun execute(archiveDownloadUrl: String, destinationFileName: String): DownloadArtifactResult =
+    /**
+     * @param onProgress optional callback invoked with 0f..1f as the zip downloads. Based on the
+     * zip's Content-Length (close enough to the APK's own size since the zip wrapper adds only a
+     * small amount of overhead); when the server doesn't send a length, progress is left at 0f
+     * until completion so callers can still show an indeterminate indicator.
+     */
+    suspend fun execute(
+        archiveDownloadUrl: String,
+        destinationFileName: String,
+        onProgress: (Float) -> Unit = {}
+    ): DownloadArtifactResult =
         withContext(Dispatchers.IO) {
             val result = gitHubRepository.downloadArtifactZip(archiveDownloadUrl)
             val body = when (result) {
@@ -38,9 +48,15 @@ class DownloadArtifactUseCase(
 
             if (!outputDir.exists()) outputDir.mkdirs()
             val apkFile = File(outputDir, destinationFileName)
+            val totalBytes = body.contentLength()
 
             try {
-                ZipInputStream(body.byteStream()).use { zip ->
+                val countingStream = if (totalBytes > 0) {
+                    ProgressCountingInputStream(body.byteStream(), totalBytes, onProgress)
+                } else {
+                    body.byteStream()
+                }
+                ZipInputStream(countingStream).use { zip ->
                     var entry = zip.nextEntry
                     var found = false
                     while (entry != null) {
@@ -55,6 +71,7 @@ class DownloadArtifactUseCase(
                         return@withContext DownloadArtifactResult.Failed("Artifact zip did not contain an .apk file")
                     }
                 }
+                onProgress(1f)
             } catch (t: Throwable) {
                 return@withContext DownloadArtifactResult.Failed("Failed to unzip artifact: ${t.message}")
             } finally {
@@ -63,4 +80,31 @@ class DownloadArtifactUseCase(
 
             DownloadArtifactResult.Success(apkFile, apkFile.length())
         }
+}
+
+/** Wraps an InputStream, reporting read progress (0f..1f) against a known total size. */
+private class ProgressCountingInputStream(
+    private val delegate: java.io.InputStream,
+    private val totalBytes: Long,
+    private val onProgress: (Float) -> Unit
+) : java.io.InputStream() {
+    private var bytesRead = 0L
+
+    private fun report() {
+        if (totalBytes > 0) onProgress((bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+    }
+
+    override fun read(): Int {
+        val b = delegate.read()
+        if (b != -1) { bytesRead += 1; report() }
+        return b
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        val n = delegate.read(b, off, len)
+        if (n > 0) { bytesRead += n; report() }
+        return n
+    }
+
+    override fun close() = delegate.close()
 }

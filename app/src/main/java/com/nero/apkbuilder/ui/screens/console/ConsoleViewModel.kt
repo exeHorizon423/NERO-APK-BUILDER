@@ -13,15 +13,24 @@ import com.nero.apkbuilder.domain.LogBucket
 import com.nero.apkbuilder.domain.LogLine
 import com.nero.apkbuilder.domain.LogParser
 import com.nero.apkbuilder.domain.ParsedLogs
+import com.nero.apkbuilder.domain.DownloadArtifactResult
 import com.nero.apkbuilder.domain.RunAllStage
 import com.nero.apkbuilder.domain.parseGitHubInstant
 import com.nero.apkbuilder.service.BuildMonitorService
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+
+/** One-shot events the Run screen reacts to (launching system UI that needs a Context). */
+sealed class ConsoleEvent {
+    data class LaunchInstall(val apkFile: File) : ConsoleEvent()
+}
 
 data class ConsoleUiState(
     val stageLabel: String = "Idle",
@@ -50,10 +59,105 @@ class ConsoleViewModel(
 
     private val gitHubRepository = ServiceLocator.gitHubRepository
     private val runAllUseCase = ServiceLocator.runAllUseCase
+    private val downloadArtifactUseCase = ServiceLocator.downloadArtifactUseCase
     private val buildRecordDao = ServiceLocator.database.buildRecordDao()
 
     private val _uiState = MutableStateFlow(ConsoleUiState())
     val uiState: StateFlow<ConsoleUiState> = _uiState.asStateFlow()
+
+    private val _events = MutableSharedFlow<ConsoleEvent>(extraBufferCapacity = 1)
+    val events: SharedFlow<ConsoleEvent> = _events.asSharedFlow()
+
+    /**
+     * Ensures [record]'s APK is present on local storage, downloading the GitHub Actions
+     * artifact (and persisting the resulting path) if it isn't already there, then emits a
+     * [ConsoleEvent.LaunchInstall] for the UI to hand off to the system package installer.
+     * Reuses the shared RUN ALL progress bar / stage label / error surface.
+     */
+    fun installApk(record: BuildRecord) {
+        val existingPath = record.localApkPath
+        if (!existingPath.isNullOrBlank() && File(existingPath).let { it.exists() && it.length() > 0L }) {
+            viewModelScope.launch { _events.emit(ConsoleEvent.LaunchInstall(File(existingPath))) }
+            return
+        }
+
+        if (uiState.value.isRunning) {
+            _uiState.update { it.copy(errorMessage = "A build/download is already in progress — try again once it finishes.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRunning = true,
+                    stageLabel = "Locating APK artifact for install",
+                    progress = 0.1f,
+                    errorMessage = null
+                )
+            }
+
+            val parts = record.repoFullName.split("/", limit = 2)
+            val recordOwner = parts.getOrElse(0) { owner }
+            val recordRepo = parts.getOrElse(1) { repo }
+
+            val artifactsResult = gitHubRepository.listArtifacts(recordOwner, recordRepo, record.workflowRunId)
+            val artifact = when (artifactsResult) {
+                is GitHubResult.Success -> artifactsResult.data.firstOrNull()
+                is GitHubResult.ApiError -> {
+                    failInstall("Could not look up the build artifact (HTTP ${artifactsResult.code}): ${artifactsResult.message}")
+                    return@launch
+                }
+                is GitHubResult.NetworkError -> {
+                    failInstall("Network error looking up the build artifact: ${artifactsResult.throwable.message}")
+                    return@launch
+                }
+            }
+
+            if (artifact == null) {
+                failInstall("No APK artifact found for this build on GitHub — it may have expired or been deleted.")
+                return@launch
+            }
+            if (artifact.expired) {
+                failInstall("The APK artifact for this build has expired on GitHub and can no longer be downloaded. Run the build again.")
+                return@launch
+            }
+
+            _uiState.update { it.copy(stageLabel = "Downloading APK for install (0%)", progress = 0.2f) }
+
+            val fileName = record.apkFileName
+                ?: "${recordRepo}-${record.buildVariant}-run${record.workflowRunId}.apk"
+
+            when (
+                val downloadResult = downloadArtifactUseCase.execute(artifact.archiveDownloadUrl, fileName) { pct ->
+                    _uiState.update {
+                        it.copy(
+                            stageLabel = "Downloading APK for install (${(pct * 100).toInt()}%)",
+                            progress = 0.2f + pct * 0.8f
+                        )
+                    }
+                }
+            ) {
+                is DownloadArtifactResult.Success -> {
+                    buildRecordDao.update(
+                        record.copy(
+                            localApkPath = downloadResult.apkFile.absolutePath,
+                            apkFileName = fileName,
+                            apkSizeBytes = downloadResult.sizeBytes
+                        )
+                    )
+                    _uiState.update { it.copy(isRunning = false, stageLabel = "Idle", progress = 1f, errorMessage = null) }
+                    _events.emit(ConsoleEvent.LaunchInstall(downloadResult.apkFile))
+                }
+                is DownloadArtifactResult.Failed -> {
+                    failInstall(downloadResult.message)
+                }
+            }
+        }
+    }
+
+    private fun failInstall(message: String) {
+        _uiState.update { it.copy(isRunning = false, stageLabel = "Idle", errorMessage = message) }
+    }
 
     fun runAll(buildVariant: BuildVariant, saveAllTabs: suspend () -> Unit) {
         _uiState.update { ConsoleUiState(stageLabel = "Starting", isRunning = true, progress = 0.02f) }
@@ -99,10 +203,27 @@ class ConsoleViewModel(
                     BuildMonitorService.start(getApplication(), owner, repo, stage.state.run.id)
                 }
             }
-            is RunAllStage.DownloadingArtifact -> _uiState.update { it.copy(stageLabel = "Downloading APK artifact", progress = 0.95f) }
+            is RunAllStage.DownloadingArtifact -> _uiState.update {
+                it.copy(
+                    stageLabel = "Downloading APK artifact (${(stage.progress * 100).toInt()}%)",
+                    progress = 0.9f + stage.progress * 0.1f
+                )
+            }
             is RunAllStage.Completed -> {
                 _uiState.update { it.copy(stageLabel = "Completed", isRunning = false, completedApkFile = stage.apkFile, progress = 1f) }
                 BuildMonitorService.stop(getApplication())
+                viewModelScope.launch {
+                    val existing = buildRecordDao.findByRunId(stage.runId)
+                    if (existing != null) {
+                        buildRecordDao.update(
+                            existing.copy(
+                                localApkPath = stage.apkFile.absolutePath,
+                                apkFileName = stage.apkFile.name,
+                                apkSizeBytes = stage.apkFile.length()
+                            )
+                        )
+                    }
+                }
             }
             is RunAllStage.Failed -> {
                 _uiState.update {

@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,6 +45,7 @@ import com.nero.apkbuilder.ui.components.BuildTimer
 import com.nero.apkbuilder.ui.components.GlowButton
 import com.nero.apkbuilder.ui.components.LogConsoleView
 import com.nero.apkbuilder.ui.components.NeonCard
+import com.nero.apkbuilder.ui.screens.console.ConsoleEvent
 import com.nero.apkbuilder.ui.screens.console.ConsoleUiState
 import com.nero.apkbuilder.ui.screens.console.ConsoleViewModel
 import com.nero.apkbuilder.ui.screens.output.OutputViewModel
@@ -89,6 +93,14 @@ fun RunScreen(
         if (existingRunId != null && existingRunId > 0) consoleViewModel.loadLogsForRun(existingRunId)
     }
 
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        consoleViewModel.events.collect { event ->
+            when (event) {
+                is ConsoleEvent.LaunchInstall -> launchInstallIntent(context, event.apkFile)
+            }
+        }
+    }
+
     Scaffold(
         containerColor = NeroBlack,
         topBar = {
@@ -134,6 +146,8 @@ fun RunScreen(
                 RunTopTab.BUILD_LOG -> BuildLogTabContent(context = context, viewModel = consoleViewModel)
                 RunTopTab.OUTPUT -> OutputTabContent(
                     history = history,
+                    uiState = uiState,
+                    onInstall = { record -> consoleViewModel.installApk(record) },
                     onViewLogs = { _, _ -> topTab = RunTopTab.BUILD_LOG }
                 )
             }
@@ -278,7 +292,12 @@ private fun saveLogsToFile(context: Context, lines: List<String>) {
 }
 
 @Composable
-private fun OutputTabContent(history: List<BuildRecord>, onViewLogs: (repo: String, runId: Long) -> Unit) {
+private fun OutputTabContent(
+    history: List<BuildRecord>,
+    uiState: ConsoleUiState,
+    onInstall: (BuildRecord) -> Unit,
+    onViewLogs: (repo: String, runId: Long) -> Unit
+) {
     val context = LocalContext.current
     if (history.isEmpty()) {
         Text(
@@ -289,17 +308,26 @@ private fun OutputTabContent(history: List<BuildRecord>, onViewLogs: (repo: Stri
         return
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(history) { record ->
-            BuildRecordCard(
-                record = record,
-                onInstall = { installApk(context, record) },
-                onShare = { shareApk(context, record) },
-                onViewLogs = { onViewLogs(record.repoFullName, record.workflowRunId) }
-            )
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (uiState.isRunning) {
+            Text(uiState.stageLabel, color = NeroPurple, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        uiState.errorMessage?.let { msg ->
+            Text(msg, color = NeroError, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(history) { record ->
+                BuildRecordCard(
+                    record = record,
+                    onInstall = { onInstall(record) },
+                    onShare = { shareApk(context, record) },
+                    onViewLogs = { onViewLogs(record.repoFullName, record.workflowRunId) }
+                )
+            }
         }
     }
 }
@@ -335,17 +363,39 @@ private fun BuildRecordCard(
     }
 }
 
-private fun installApk(context: Context, record: BuildRecord) {
-    val path = record.localApkPath ?: return
-    val file = File(path)
-    if (!file.exists()) return
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+/**
+ * Launches the system package installer for [apkFile]. On API 26+ a user must explicitly grant
+ * "install unknown apps" for this app before ACTION_INSTALL_PACKAGE/ACTION_VIEW will work; if
+ * that hasn't happened yet we send them straight to the per-app settings screen that grants it
+ * instead of silently failing.
+ */
+private fun launchInstallIntent(context: Context, apkFile: File) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        !context.packageManager.canRequestPackageInstalls()
+    ) {
+        val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(settingsIntent)
+        return
     }
-    context.startActivity(intent)
+
+    try {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (t: Throwable) {
+        android.widget.Toast.makeText(
+            context,
+            "Couldn't launch the installer: ${t.message}",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
 }
 
 private fun shareApk(context: Context, record: BuildRecord) {
