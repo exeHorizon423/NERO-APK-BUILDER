@@ -23,6 +23,8 @@ private val NeroDarkColorScheme = darkColorScheme(
     outline = NeroBorder
 )
 
+private val Color0 = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+
 // NERO is a dark-first neon product; the "light" scheme is a softer variant of the same
 // palette rather than a full light theme, since the brand identity is built around deep black.
 private val NeroLightColorScheme = lightColorScheme(
@@ -35,8 +37,6 @@ private val NeroLightColorScheme = lightColorScheme(
     onSurface = NeroTextPrimary,
     error = NeroError
 )
-
-private val Color0 = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
 
 @Composable
 fun NeroApkBuilderTheme(

@@ -1,5 +1,6 @@
 package com.nero.apkbuilder.ui.screens.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -236,7 +237,7 @@ private fun ToggleRow(label: String, checked: Boolean, onToggle: (Boolean) -> Un
 @Composable
 private fun VariantChip(label: String, selected: Boolean, onClick: () -> Unit) {
     NeonCard(
-        modifier = Modifier.then(androidx.compose.foundation.clickable(onClick = onClick))
+        modifier = Modifier.clickable(onClick = onClick)
     ) {
         Text(
             label,

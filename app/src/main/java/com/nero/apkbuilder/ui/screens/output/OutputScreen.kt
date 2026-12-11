@@ -3,6 +3,7 @@ package com.nero.apkbuilder.ui.screens.output
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -109,7 +110,7 @@ private fun BuildRecordCard(
 }
 
 private fun Modifier.clickableSafe(onClick: () -> Unit): Modifier =
-    this.then(androidx.compose.foundation.clickable(onClick = onClick))
+    this.clickable(onClick = onClick)
 
 /** Installing requires REQUEST_INSTALL_PACKAGES (declared in the manifest) and a FileProvider URI. */
 private fun installApk(context: android.content.Context, record: BuildRecord) {
