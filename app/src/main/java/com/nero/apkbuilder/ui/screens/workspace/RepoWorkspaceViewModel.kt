@@ -16,8 +16,13 @@ data class WorkspaceUiState(
     val entries: List<FileNode> = emptyList(),
     val showHidden: Boolean = true,
     val selectedProjectRoot: File? = null,
-    val error: String? = null
-)
+    val error: String? = null,
+    val selectionMode: Boolean = false,
+    val selectedPaths: Set<String> = emptySet()
+) {
+    val allSelected: Boolean
+        get() = entries.isNotEmpty() && selectedPaths.size == entries.size
+}
 
 class RepoWorkspaceViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -86,6 +91,45 @@ class RepoWorkspaceViewModel(app: Application) : AndroidViewModel(app) {
     fun rename(node: FileNode, newName: String) {
         viewModelScope.launch {
             fileManagerRepository.rename(node.file, newName)
+            loadDirectory(_uiState.value.currentDir)
+        }
+    }
+
+    /** Enters multi-select mode, seeding the selection with the node that was long-pressed. */
+    fun enterSelectionMode(node: FileNode) {
+        _uiState.value = _uiState.value.copy(
+            selectionMode = true,
+            selectedPaths = setOf(node.file.absolutePath)
+        )
+    }
+
+    fun toggleSelected(node: FileNode) {
+        val current = _uiState.value.selectedPaths
+        val path = node.file.absolutePath
+        val next = if (path in current) current - path else current + path
+        _uiState.value = _uiState.value.copy(selectedPaths = next)
+    }
+
+    /** Selects every entry in the current directory, or clears the selection if all are already selected. */
+    fun toggleSelectAll() {
+        val state = _uiState.value
+        _uiState.value = if (state.allSelected) {
+            state.copy(selectedPaths = emptySet())
+        } else {
+            state.copy(selectedPaths = state.entries.map { it.file.absolutePath }.toSet())
+        }
+    }
+
+    fun exitSelectionMode() {
+        _uiState.value = _uiState.value.copy(selectionMode = false, selectedPaths = emptySet())
+    }
+
+    fun deleteSelected() {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val targets = state.entries.filter { it.file.absolutePath in state.selectedPaths }
+            targets.forEach { fileManagerRepository.delete(it.file) }
+            _uiState.value = _uiState.value.copy(selectionMode = false, selectedPaths = emptySet())
             loadDirectory(_uiState.value.currentDir)
         }
     }

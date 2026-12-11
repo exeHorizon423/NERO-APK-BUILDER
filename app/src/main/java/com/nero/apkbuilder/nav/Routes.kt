@@ -7,8 +7,8 @@ object Routes {
     const val HOME = "home"
     const val REPO_WORKSPACE = "repo_workspace/{owner}/{repo}/{defaultBranch}"
     const val CODE_EDITOR = "code_editor/{owner}/{repo}/{branch}/{projectPath}"
-    const val CONSOLE = "console/{owner}/{repo}/{branch}/{projectPath}?runId={runId}"
-    const val OUTPUT = "output"
+    /** Consolidated Console + Build Log + Output screen (3 tabs in one destination). */
+    const val RUN = "run/{owner}/{repo}/{branch}/{projectPath}?runId={runId}"
     const val SETTINGS = "settings"
 
     fun repoWorkspace(owner: String, repo: String, defaultBranch: String) =
@@ -17,6 +17,6 @@ object Routes {
     fun codeEditor(owner: String, repo: String, branch: String, encodedProjectPath: String) =
         "code_editor/$owner/$repo/$branch/$encodedProjectPath"
 
-    fun console(owner: String, repo: String, branch: String, encodedProjectPath: String, runId: Long? = null) =
-        "console/$owner/$repo/$branch/$encodedProjectPath?runId=${runId ?: -1L}"
+    fun run(owner: String, repo: String, branch: String, encodedProjectPath: String, runId: Long? = null) =
+        "run/$owner/$repo/$branch/$encodedProjectPath?runId=${runId ?: -1L}"
 }

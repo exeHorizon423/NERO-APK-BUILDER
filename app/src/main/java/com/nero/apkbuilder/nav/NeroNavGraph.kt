@@ -9,11 +9,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nero.apkbuilder.di.ServiceLocator
 import com.nero.apkbuilder.ui.screens.auth.GitHubAuthScreen
-import com.nero.apkbuilder.ui.screens.console.ConsoleScreen
 import com.nero.apkbuilder.ui.screens.editor.CodeEditorScreen
 import com.nero.apkbuilder.ui.screens.home.HomeScreen
 import com.nero.apkbuilder.ui.screens.intro.IntroScreen
-import com.nero.apkbuilder.ui.screens.output.OutputScreen
+import com.nero.apkbuilder.ui.screens.run.RunScreen
 import com.nero.apkbuilder.ui.screens.settings.SettingsScreen
 import com.nero.apkbuilder.ui.screens.storage.StorageSetupScreen
 import com.nero.apkbuilder.ui.screens.workspace.RepoWorkspaceScreen
@@ -127,14 +126,14 @@ fun NeroNavGraph(navController: NavHostController = rememberNavController()) {
                 projectRoot = File(projectPath),
                 onRunAll = {
                     navController.navigate(
-                        Routes.console(owner, repo, branch, encodePath(projectPath))
+                        Routes.run(owner, repo, branch, encodePath(projectPath))
                     )
                 }
             )
         }
 
         composable(
-            route = Routes.CONSOLE,
+            route = Routes.RUN,
             arguments = listOf(
                 navArgument("owner") { type = NavType.StringType },
                 navArgument("repo") { type = NavType.StringType },
@@ -148,39 +147,13 @@ fun NeroNavGraph(navController: NavHostController = rememberNavController()) {
             val branch = backStackEntry.arguments?.getString("branch").orEmpty()
             val projectPath = decodePath(backStackEntry.arguments?.getString("projectPath").orEmpty())
             val runId = backStackEntry.arguments?.getLong("runId") ?: -1L
-            ConsoleScreen(
+            RunScreen(
                 owner = owner,
                 repo = repo,
                 branch = branch,
                 projectRoot = File(projectPath),
                 existingRunId = if (runId > 0) runId else null,
-                onSaveAllTabs = { /* Tabs are autosaved by the editor; nothing extra needed on entry. */ },
-                onViewOutput = {
-                    navController.navigate(Routes.OUTPUT) {
-                        popUpTo(Routes.HOME)
-                    }
-                }
-            )
-        }
-
-        composable(Routes.OUTPUT) {
-            OutputScreen(
-                onViewLogs = { repoFullName, runId ->
-                    val parts = repoFullName.split("/")
-                    val owner = parts.getOrElse(0) { "" }
-                    val repo = parts.getOrElse(1) { repoFullName }
-                    navController.navigate(
-                        Routes.console(
-                            owner = owner,
-                            repo = repo,
-                            branch = "main",
-                            encodedProjectPath = encodePath(
-                                ServiceLocator.fileManagerRepository.rootDirectory().absolutePath
-                            ),
-                            runId = runId
-                        )
-                    )
-                }
+                onSaveAllTabs = { /* Tabs are autosaved by the editor; nothing extra needed on entry. */ }
             )
         }
 

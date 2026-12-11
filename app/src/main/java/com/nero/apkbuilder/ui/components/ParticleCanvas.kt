@@ -35,7 +35,8 @@ private data class Particle(
 @Composable
 fun ParticleCanvas(
     modifier: Modifier = Modifier,
-    particleCount: Int = 90
+    particleCount: Int = 90,
+    speedMultiplier: Float = 1f
 ) {
     var sizePx by remember { mutableStateOf(Offset.Zero) }
     val particles = remember {
@@ -61,8 +62,8 @@ fun ParticleCanvas(
         while (true) {
             withFrameMillisCompat()
             for (p in particles) {
-                p.x += p.vx
-                p.y += p.vy
+                p.x += p.vx * speedMultiplier
+                p.y += p.vy * speedMultiplier
                 p.alpha += (Random.nextFloat() - 0.5f) * 0.02f
                 if (p.alpha < 0.15f) p.alpha = 0.15f
                 if (p.alpha > 0.9f) p.alpha = 0.9f

@@ -35,7 +35,9 @@ data class ConsoleUiState(
     val searchQuery: String = "",
     val errorMessage: String? = null,
     val recoverableByRerun: Boolean = false,
-    val completedApkFile: File? = null
+    val completedApkFile: File? = null,
+    /** 0f..1f progress through the RUN ALL pipeline, for the progress bar in the Run screen. */
+    val progress: Float = 0f
 )
 
 class ConsoleViewModel(
@@ -54,7 +56,7 @@ class ConsoleViewModel(
     val uiState: StateFlow<ConsoleUiState> = _uiState.asStateFlow()
 
     fun runAll(buildVariant: BuildVariant, saveAllTabs: suspend () -> Unit) {
-        _uiState.update { ConsoleUiState(stageLabel = "Starting", isRunning = true) }
+        _uiState.update { ConsoleUiState(stageLabel = "Starting", isRunning = true, progress = 0.02f) }
         viewModelScope.launch {
             runAllUseCase.execute(
                 owner = owner, repo = repo, branch = branch, projectRoot = projectRoot,
@@ -65,14 +67,20 @@ class ConsoleViewModel(
 
     private fun handleStage(stage: RunAllStage, buildVariant: BuildVariant) {
         when (stage) {
-            is RunAllStage.SavingTabs -> _uiState.update { it.copy(stageLabel = "Saving open tabs") }
-            is RunAllStage.Pushing -> _uiState.update { it.copy(stageLabel = "Pushing project to GitHub") }
-            is RunAllStage.VerifyingRepo -> _uiState.update { it.copy(stageLabel = "Verifying repository") }
-            is RunAllStage.CheckingWorkflow -> _uiState.update { it.copy(stageLabel = "Checking workflow file") }
-            is RunAllStage.PushingWorkflow -> _uiState.update { it.copy(stageLabel = "Pushing default workflow") }
-            is RunAllStage.Dispatching -> _uiState.update { it.copy(stageLabel = "Triggering GitHub Actions") }
-            is RunAllStage.LocatingRun -> _uiState.update { it.copy(stageLabel = "Locating new workflow run") }
+            is RunAllStage.SavingTabs -> _uiState.update { it.copy(stageLabel = "Saving open tabs", progress = 0.05f) }
+            is RunAllStage.Pushing -> _uiState.update { it.copy(stageLabel = "Pushing project to GitHub", progress = 0.15f) }
+            is RunAllStage.VerifyingRepo -> _uiState.update { it.copy(stageLabel = "Verifying repository", progress = 0.22f) }
+            is RunAllStage.CheckingWorkflow -> _uiState.update { it.copy(stageLabel = "Checking workflow file", progress = 0.28f) }
+            is RunAllStage.PushingWorkflow -> _uiState.update { it.copy(stageLabel = "Pushing default workflow", progress = 0.34f) }
+            is RunAllStage.Dispatching -> _uiState.update { it.copy(stageLabel = "Triggering GitHub Actions", progress = 0.40f) }
+            is RunAllStage.LocatingRun -> _uiState.update { it.copy(stageLabel = "Locating new workflow run", progress = 0.45f) }
             is RunAllStage.Polling -> {
+                val pollProgress = when (stage.state.run.status) {
+                    "completed" -> 0.9f
+                    "in_progress" -> 0.70f
+                    "queued" -> 0.50f
+                    else -> 0.50f
+                }
                 _uiState.update {
                     it.copy(
                         stageLabel = "Build ${stage.state.run.status}",
@@ -80,7 +88,8 @@ class ConsoleViewModel(
                         conclusion = stage.state.run.conclusion,
                         runId = stage.state.run.id,
                         elapsedSeconds = stage.state.elapsedSeconds,
-                        isRunning = stage.state.run.status != "completed"
+                        isRunning = stage.state.run.status != "completed",
+                        progress = pollProgress
                     )
                 }
                 if (stage.state.run.status == "completed") {
@@ -90,9 +99,9 @@ class ConsoleViewModel(
                     BuildMonitorService.start(getApplication(), owner, repo, stage.state.run.id)
                 }
             }
-            is RunAllStage.DownloadingArtifact -> _uiState.update { it.copy(stageLabel = "Downloading APK artifact") }
+            is RunAllStage.DownloadingArtifact -> _uiState.update { it.copy(stageLabel = "Downloading APK artifact", progress = 0.95f) }
             is RunAllStage.Completed -> {
-                _uiState.update { it.copy(stageLabel = "Completed", isRunning = false, completedApkFile = stage.apkFile) }
+                _uiState.update { it.copy(stageLabel = "Completed", isRunning = false, completedApkFile = stage.apkFile, progress = 1f) }
                 BuildMonitorService.stop(getApplication())
             }
             is RunAllStage.Failed -> {

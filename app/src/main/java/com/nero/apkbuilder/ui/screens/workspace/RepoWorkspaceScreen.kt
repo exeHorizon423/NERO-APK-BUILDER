@@ -8,14 +8,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +45,7 @@ import com.nero.apkbuilder.data.files.FileNode
 import com.nero.apkbuilder.ui.components.GlowButton
 import com.nero.apkbuilder.ui.components.NeonCard
 import com.nero.apkbuilder.ui.theme.NeroBlack
+import com.nero.apkbuilder.ui.theme.NeroError
 import com.nero.apkbuilder.ui.theme.NeroNeonBlue
 import com.nero.apkbuilder.ui.theme.NeroPurple
 import com.nero.apkbuilder.ui.theme.NeroTextSecondary
@@ -49,7 +56,7 @@ import java.io.File
  * project root for a given repo, then proceed to the code editor. "Create Project" seeds a
  * fresh folder with a README so there's real content to push.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun RepoWorkspaceScreen(
     owner: String,
@@ -66,18 +73,45 @@ fun RepoWorkspaceScreen(
         containerColor = NeroBlack,
         topBar = {
             TopAppBar(
-                title = { Text("$owner/$repo", color = NeroNeonBlue) },
+                title = {
+                    Text(
+                        if (uiState.selectionMode) "${uiState.selectedPaths.size} selected" else "$owner/$repo",
+                        color = NeroNeonBlue
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = { viewModel.navigateUp() }) {
-                        Icon(Icons.Filled.ArrowUpward, contentDescription = "Up", tint = NeroNeonBlue)
+                    if (uiState.selectionMode) {
+                        IconButton(onClick = { viewModel.exitSelectionMode() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cancel selection", tint = NeroNeonBlue)
+                        }
+                    } else {
+                        IconButton(onClick = { viewModel.navigateUp() }) {
+                            Icon(Icons.Filled.ArrowUpward, contentDescription = "Up", tint = NeroNeonBlue)
+                        }
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.toggleHidden() }) {
-                        Icon(Icons.Filled.VisibilityOff, contentDescription = "Toggle hidden", tint = NeroTextSecondary)
-                    }
-                    IconButton(onClick = { showNewFolderDialog = true }) {
-                        Icon(Icons.Filled.CreateNewFolder, contentDescription = "New folder", tint = NeroTextSecondary)
+                    if (uiState.selectionMode) {
+                        IconButton(onClick = { viewModel.toggleSelectAll() }) {
+                            Icon(
+                                Icons.Filled.DoneAll,
+                                contentDescription = if (uiState.allSelected) "Deselect all" else "Select all",
+                                tint = if (uiState.allSelected) NeroNeonBlue else NeroTextSecondary
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.deleteSelected() },
+                            enabled = uiState.selectedPaths.isNotEmpty()
+                        ) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Delete selected", tint = NeroError)
+                        }
+                    } else {
+                        IconButton(onClick = { viewModel.toggleHidden() }) {
+                            Icon(Icons.Filled.VisibilityOff, contentDescription = "Toggle hidden", tint = NeroTextSecondary)
+                        }
+                        IconButton(onClick = { showNewFolderDialog = true }) {
+                            Icon(Icons.Filled.CreateNewFolder, contentDescription = "New folder", tint = NeroTextSecondary)
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = NeroBlack)
@@ -92,15 +126,28 @@ fun RepoWorkspaceScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                GlowButton(text = "Use this folder", modifier = Modifier.weight(1f)) {
-                    onOpenEditor(uiState.currentDir)
+            if (!uiState.selectionMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    GlowButton(text = "Use this folder", modifier = Modifier.weight(1f)) {
+                        onOpenEditor(uiState.currentDir)
+                    }
+                    GlowButton(text = "Create Project", modifier = Modifier.weight(1f)) {
+                        showNewProjectDialog = true
+                    }
                 }
-                GlowButton(text = "Create Project", modifier = Modifier.weight(1f)) {
-                    showNewProjectDialog = true
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        if (uiState.allSelected) "Deselect all" else "Select all",
+                        color = NeroNeonBlue,
+                        modifier = Modifier.clickable { viewModel.toggleSelectAll() }
+                    )
                 }
             }
 
@@ -111,7 +158,16 @@ fun RepoWorkspaceScreen(
                 items(uiState.entries) { node ->
                     FileRow(
                         node = node,
-                        onClick = { if (node.isDirectory) viewModel.navigateInto(node) },
+                        selectionMode = uiState.selectionMode,
+                        selected = node.file.absolutePath in uiState.selectedPaths,
+                        onClick = {
+                            if (uiState.selectionMode) {
+                                viewModel.toggleSelected(node)
+                            } else if (node.isDirectory) {
+                                viewModel.navigateInto(node)
+                            }
+                        },
+                        onLongClick = { if (!uiState.selectionMode) viewModel.enterSelectionMode(node) },
                         onDelete = { viewModel.delete(node) }
                     )
                 }
@@ -144,15 +200,35 @@ fun RepoWorkspaceScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun FileRow(node: FileNode, onClick: () -> Unit, onDelete: () -> Unit) {
-    NeonCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+private fun FileRow(
+    node: FileNode,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    NeonCard(
+        modifier = Modifier.fillMaxWidth().combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectionMode) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onClick() },
+                        colors = CheckboxDefaults.colors(checkedColor = NeroNeonBlue)
+                    )
+                }
                 Icon(
                     if (node.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
                     contentDescription = null,

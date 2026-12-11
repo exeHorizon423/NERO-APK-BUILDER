@@ -15,7 +15,7 @@ class IntroViewModel : ViewModel() {
 
     init {
         viewModelScope.launch {
-            delay(3200L) // duration of the cinematic particle + wordmark intro
+            delay(4200L) // duration of the bigger, more epic cinematic particle + wordmark intro
             _readyToProceed.value = true
         }
     }

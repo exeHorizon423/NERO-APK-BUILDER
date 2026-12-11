@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft outer glow behind the N, wide stroke + low alpha to fake a bloom. -->
+    <path
+        android:pathData="M38,32 L38,76 M38,32 L70,76 M70,32 L70,76"
+        android:strokeColor="#00D9FF"
+        android:strokeAlpha="0.35"
+        android:strokeWidth="14"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Crisp neon "N" wordmark, two verticals + diagonal. -->
+    <path
+        android:pathData="M38,32 L38,76"
+        android:strokeColor="#00D9FF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M70,32 L70,76"
+        android:strokeColor="#00D9FF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M38,32 L70,76"
+        android:strokeColor="#A020F0"
+        android:strokeWidth="8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Small circuit-node accents at the tips, reinforcing the "builder/circuit" theme. -->
+    <path
+        android:pathData="M38,32 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M70,76 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"
+        android:fillColor="#FFFFFF" />
+</vector>
